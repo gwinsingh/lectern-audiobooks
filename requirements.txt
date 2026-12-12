@@ -1,0 +1,6 @@
+# Install torch first, from the index that matches your GPU (see docs/SETUP.md), then:
+#   pip install -r requirements.txt
+kokoro>=0.9
+soundfile
+pymupdf          # PDF import. AGPL-3.0: the reason Lectern itself is AGPL-3.0.
+faster-whisper   # podcast transcripts

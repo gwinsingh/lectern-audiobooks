@@ -1,0 +1,19 @@
+__pycache__/
+*.pyc
+node_modules/
+venv/
+*.log
+*.tmp
+.env
+# Books, audio and your own data live in the data folder (LECTERN_HOME) and never belong in the repository.
+*.epub
+*.mobi
+*.azw3
+*.pdf
+*.m4a
+*.m4b
+*.mp3
+*.wav
+library/
+inbox/
+state/
