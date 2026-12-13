@@ -1,72 +1,143 @@
 # Lectern
 
-A private, self-hosted audiobook maker and player for books you already have as files.
-Drop in an EPUB, PDF, MOBI or AZW3, and Lectern:
+**Turn any book you own into an audiobook you can read along with.**
+Narrated on your own GPU. Played on your phone. Nothing leaves your machine.
 
-1. **imports** it: chapters, headings, images, captions and tables, with the front matter (cover, copyright,
-   contents, index) left out. PDF and MOBI/AZW3 are first converted to a clean EPUB;
-2. **prepares the text for speech**: money, units, times, dashes, abbreviations and SHOUTED headings are rewritten so
-   the voice reads them naturally (the text you see is untouched);
-3. **narrates** it on your own GPU with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (open weights, runs
-   locally; nothing leaves the machine), one sentence at a time, so **every sentence has an exact start and end time**;
-4. **plays** it in a web app made for the phone, with **read-along** text: the sentence being spoken is highlighted
-   and followed, and a tap on any sentence jumps there.
+![Library, read-along player, "Previously…" recap, and a chart pinned while it is discussed](docs/screenshots/hero.png)
 
-| Library | Read-along player |
-|---|---|
-| ![Library](docs/screenshots/library.png) | ![Player with read-along text and a chart](docs/screenshots/player.png) |
+Drop in an EPUB, PDF, MOBI or AZW3. A few minutes later you are listening, and the sentence being spoken is
+highlighted on the page as it is read.
 
-The book in the screenshots is a made-up sample built by the test suite.
+- **No subscription and no cloud.** The voice is [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M), an open
+  model that runs on your own graphics card.
+- **Fast.** About 15 times real time on a laptop GPU: a 10-hour book is ready in roughly 40 minutes, and you can start
+  listening after the first chapter.
+- **Every sentence is timed.** Tap any sentence to jump there. Highlight it, add a note, link straight to it.
+- **It remembers where you were, and what was going on.** Come back after a few days and it tells you.
+- **It is an app on your phone.** Add it to the Home Screen on iPhone or Android and it opens full screen, with
+  lock-screen and headphone controls.
 
-**Use it only with books you own and that have no DRM.** Lectern does not remove DRM. Books, audio and everything
-you add stay in a data folder on your computer; the repository holds code only.
+> Use it with books you own that have no DRM. Lectern does not remove DRM, and your books, audio and notes never
+> leave the data folder on your computer. This repository holds code only.
 
-## Requirements
+## What it is like to use
 
-- An **NVIDIA GPU** with CUDA for narration (about 4 GB of memory is enough). Importing and playing need no GPU.
-- **Python 3.10+**, **Node.js 18+**, **ffmpeg** on the PATH.
-- Optional: [Calibre](https://calibre-ebook.com) for MOBI / AZW3, Chrome or Edge for the icon script and the test.
-- Developed and used on **Windows 10/11, on one machine**. The code avoids Windows-only paths, but macOS and Linux
-  are untested.
+### Read along, or just listen
 
-Setup takes about 15 minutes: **[docs/SETUP.md](docs/SETUP.md)**.
+<img src="docs/screenshots/phone-player.png" width="300" align="right" alt="The player: the sentence being read is highlighted">
 
-## Player features
+The text follows the voice. Scroll away to reread something and the narration carries on; a "Back to narration" pill
+brings you back.
 
-- Read-along highlighting with auto-follow (pauses for 8 s when you scroll; a "Back to narration" pill returns).
-- Tap a sentence to play from it; long-press for highlight, highlight with a note, copy, play from here.
-- Skip back / forward (default 10 s; 5/10/15/30 and 10/15/30/60 in settings).
-- Speed 0.5×–3.0× in 0.05× steps, remembered per book, pitch preserved.
-- Resume where you left off, on any device. Progress is saved in the browser every 2 s and on the server every 10 s
-  and on pause; the newer copy wins.
-- Smart rewind: after a pause of over 1 min / 5 min / 1 h, playback restarts 2 / 5 / 10 s earlier.
-- Chapter list with durations at the current speed; time left in the chapter and in the book.
-- Sleep timer (5–60 min or end of chapter).
-- Bookmarks and highlights with notes, listed per book, and optionally **exported to an Obsidian vault** (one page per
-  book; each highlight links back to its sentence in the player).
-- **Chapter notes**: if `library/<id>/notes/NNN.json` exists (`{summary, points[]}`), the player shows an "In this
-  chapter" summary and a "Previously…" recap when a book is reopened after 12 h. Lectern does not write the notes;
-  `lectern.py texts` dumps the chapter text so that you, or a model you choose, can.
-- **Podcasts**: paste an RSS URL. New episodes are downloaded and transcribed with faster-whisper on your machine, so
-  episodes get the same read-along player.
-- **Download as M4B**: one file with chapter marks and cover, for other audiobook apps.
-- **Charts in sync with the narration**, for chart-heavy books. `pipeline/figures.py` links every figure to the
-  sentences that discuss it. While the narration is inside that range and the chart is not on screen, a dock pins it
-  above the text. A viewer zooms (pinch, drag, double-tap) and keeps playing. A "figure tour" plays only the chart
-  discussions, back to back. The lock screen shows the chart as artwork while it is discussed.
-- **Spoken chart descriptions** (optional): `lectern.py figpack` writes one context packet per chart;
-  someone (or a model that can look at images) writes a short description following
-  [docs/chart-descriptions.md](docs/chart-descriptions.md); `lectern.py figdesc` narrates them in the book's voice.
-- **Repair for PDF- or scan-made EPUBs** (`pipeline/repair.py`): chapters from the book's own contents page, running
-  heads and page numbers dropped, page-split paragraphs and split words joined, common OCR errors fixed.
-- **PDF charts**: images and vector-drawn charts on PDF pages become pictures; their axis labels are not narrated.
-- Lock-screen and headphone controls, narrator voice picker with samples, light / sepia / dark themes, five text
-  sizes, and a home-screen app (PWA) that still opens, and says so, when the server is out of reach.
-- **Article shelves**: books of type `article` are grouped in folders on an "Articles" page with search and a heard /
-  not heard filter. This release ships no article importer; [docs/ARTICLES.md](docs/ARTICLES.md) describes the fields
-  if you want to write one.
+- Tap a sentence to play from it. Long-press to highlight it, add a note, or copy it.
+- Speed from 0.5× to 3.0× in 0.05× steps, remembered per book, with the pitch kept natural.
+- Skip back and forward, a sleep timer, chapter list with the time left at your speed.
+- Fifteen narrator voices with samples. Change your mind and the book is re-narrated in the background.
+- Light, sepia and dark themes; five text sizes.
 
-## Layout
+<br clear="right">
+
+### Pick up the thread after a break
+
+<img src="docs/screenshots/phone-recap.png" width="300" align="right" alt="The Previously… recap shown when a book is reopened">
+
+Most audiobooks drop you back mid-sentence with no idea what was happening. Lectern does three things instead.
+
+- **"Previously…"** When you reopen a book after 12 hours or more (you choose the gap), a recap pops up: the summaries
+  of the last two chapters, the summary of the one you are in, and the last sentences you heard.
+- **Play from a few sentences back.** One button on that recap starts three sentences earlier, so you hear your way
+  back into the context.
+- **Smart rewind.** After a shorter pause, playback restarts a little earlier by itself: 2 seconds after a minute,
+  5 after five minutes, 10 after an hour.
+
+Your place is saved on the phone every 2 seconds and on the server every 10, so any device resumes where another
+stopped.
+
+<br clear="right">
+
+### Chapter summaries, written once
+
+Each chapter can carry an "In this chapter" note at the top: a short summary and its key points. The same notes feed
+the recap above.
+
+The notes are made **once per book** and kept as small files next to it. `lectern.py texts <book>` writes out the
+chapter text; you, or an AI model you choose, write a summary per chapter; Lectern shows them from then on. Lectern
+itself calls no AI service, so a book with no notes simply has no summaries.
+
+### Pictures and charts stay with the words
+
+<img src="docs/screenshots/phone-figure.png" width="300" align="right" alt="A figure next to the passage that discusses it">
+
+In an ordinary audiobook, "as Figure 4.1 shows" is where you lose the thread. Lectern links every figure to the
+sentences that discuss it.
+
+- While the narration is talking about a figure that has scrolled away, the figure is pinned above the text.
+- Tap it to zoom, with the audio still playing and the current sentence as a subtitle.
+- A gallery lists every figure in the book, and a "figure tour" plays only the passages about them.
+- With the phone locked, the lock screen shows the figure being discussed.
+- Charts drawn inside a PDF are pulled out as pictures, and their axis labels are not read aloud.
+
+This was built for chart-heavy trading books, and it works for any book with labelled figures.
+
+<br clear="right">
+
+### An app on your Home Screen
+
+<img src="docs/screenshots/phone-home.png" width="300" align="right" alt="Illustration: Lectern's icon on a phone home screen">
+
+Lectern is a progressive web app, so there is nothing to install from a store.
+
+- **iPhone:** open it in Safari, tap Share, then **Add to Home Screen**.
+- **Android:** open it in Chrome, open the menu, then **Add to Home screen**.
+
+It then opens full screen like any other app, with play, pause, skip and scrubbing on the lock screen and from
+headphones. If your computer is asleep or out of reach, the app still opens and says so, and reconnects when it can.
+
+*The home screen on the right is an illustration, not a real phone.*
+
+<br clear="right">
+
+### And also
+
+- **Podcasts.** Paste an RSS address. New episodes are downloaded and transcribed on your machine, so they get the
+  same read-along player.
+- **Bookmarks and highlights** with notes, per book. Optionally written to an Obsidian vault, one page per book, with
+  each highlight linked back to its sentence.
+- **M4B export.** One file with chapter marks and cover, for any other audiobook app.
+- **Text made for the ear.** Money, units, times, dashes, abbreviations and SHOUTED HEADINGS are rewritten for the
+  voice, while the text you see is untouched.
+- **Repair for scanned books.** Running heads, page numbers, split words and common OCR errors are cleaned up, and
+  chapters are rebuilt from the book's own contents page.
+- **Spoken chart descriptions** (optional), narrated in the book's voice. See
+  [docs/chart-descriptions.md](docs/chart-descriptions.md).
+- **Article shelves** for short pieces. See [docs/ARTICLES.md](docs/ARTICLES.md).
+
+## Get started
+
+You need an NVIDIA GPU (about 4 GB of memory is enough), Python 3.10+, Node.js 18+ and ffmpeg.
+
+```
+git clone https://github.com/gwinsingh/lectern-audiobooks.git lectern
+cd lectern
+node server/server.js
+```
+
+The full walk-through, including the Python environment, takes about 15 minutes: **[docs/SETUP.md](docs/SETUP.md)**.
+
+Need a first book? [Project Gutenberg](https://www.gutenberg.org) and [Standard Ebooks](https://standardebooks.org)
+have thousands of free public-domain EPUBs.
+
+Developed and used on Windows 10/11, on one machine. The code avoids Windows-only paths, but macOS and Linux are
+untested. Importing and playing need no GPU; only narration does.
+
+## About the screenshots
+
+- *Reminiscences of a Stock Operator* (1923) and *The Adventures of Sherlock Holmes* (1892) are public-domain texts
+  from Project Gutenberg. Their covers were drawn for these screenshots.
+- *Small Hinges* by "Mara Ellison" is not a real book. Its three short chapters, its figure and its chapter notes were
+  written for this README, to show the summaries and the figure features without using anyone's copyrighted text.
+
+## How it is put together
 
 ```
 pipeline/            Python
@@ -78,7 +149,7 @@ pipeline/            Python
   podcast.py         RSS feed -> "book" of episodes; download + faster-whisper transcript
   text.py            sentence splitting + speech normalisation
 server/server.js     Node, no dependencies: app, library files (HTTP Range for audio), progress, marks, upload
-app/                 the player (plain JavaScript PWA)
+app/                 the player (plain JavaScript PWA, no build step)
 scripts/             make-icons.js, vault-export.js (marks -> Obsidian), start.vbs (hidden start on Windows)
 tests/               pdf_figures_test.py: builds a chart-book PDF, imports it, checks extraction and linking
 docs/                SETUP.md, ARTICLES.md, chart-descriptions.md
@@ -87,15 +158,14 @@ docs/                SETUP.md, ARTICLES.md, chart-descriptions.md
 The data folder (`LECTERN_HOME`, default `Lectern` in your home folder):
 
 ```
-venv/                       the Python environment (if you put it here)
 inbox/                      drop books here; imported ones move to inbox/done, failures to inbox/failed
 library/<book-id>/
   book.json                 metadata + chapter list + voice
   ch/NNN.json               {title, blocks[], sents[{x: display, sp: spoken, a: start s, b: end s}], audio, dur}
-  audio/NNN.m4a             AAC 64 kb/s mono 24 kHz
-  img/, cover.jpg, samples/, marks.json, figs.json, notes/, export/
+  audio/NNN.m4a             AAC 64 kb/s mono 24 kHz (about 30 MB per hour)
+  notes/NNN.json            {summary, points[]}: the chapter notes
+  img/, cover, samples/, marks.json, figs.json, export/
 state/progress.json         where you are in each book
-state/worker.log, server.log
 ```
 
 ## Security
@@ -103,8 +173,8 @@ state/worker.log, server.log
 - The server listens on `127.0.0.1` only and has **no login**. Anyone who can reach it can read your books and add
   files. Do not expose it to the internet.
 - To use it from your phone, put it on a private network. With [Tailscale](https://tailscale.com):
-  `tailscale serve --bg --https=8443 http://127.0.0.1:8780`, then open
-  `https://<computer>.<tailnet>.ts.net:8443` and add it to the Home Screen. Do not use Funnel.
+  `tailscale serve --bg --https=8443 http://127.0.0.1:8780`, then open `https://<computer>.<tailnet>.ts.net:8443`.
+  Do not use Funnel.
 - The server does not check the `Host` or `Origin` header. Treat every device on that private network as trusted.
 
 ## API
