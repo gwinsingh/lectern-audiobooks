@@ -91,7 +91,14 @@ Lectern is a progressive web app, so there is nothing to install from a store.
 - **Android:** open it in Chrome, open the menu, then **Add to Home screen**.
 
 It then opens full screen like any other app, with play, pause, skip and scrubbing on the lock screen and from
-headphones. If your computer is asleep or out of reach, the app still opens and says so, and reconnects when it can.
+headphones.
+
+**It works offline.** The app opens at once from the phone, even when your computer is asleep or out of reach, with
+your library, covers and a note that the server can't be reached. Download a book (⋯ › Download to this phone) or a
+whole folder of articles and it plays with no connection; the book you are playing also keeps its current and next
+chapter on the phone, so a dropped connection does not stop it. Your place and your marks are sent back when the
+server answers again. Downloads, their sizes and the space used are under Aa › Downloads & storage. Details and
+iOS limits: [docs/OFFLINE.md](docs/OFFLINE.md).
 
 *The home screen on the right is an illustration, not a real phone.*
 
@@ -193,6 +200,9 @@ state/progress.json         where you are in each book
 | POST | `/api/work` | start the worker |
 | GET | `/api/search?q=`, `/api/shelves` | article search and folder summaries |
 | GET | `/lib/:id/...` | chapter JSON, audio (Range), images, cover, samples |
+| GET | `/api/offline/:id` | everything a book needs offline: `{id, title, bytes, files: [{u, n}]}` |
+| GET | `/thumb/:id` | small cover for the library grid |
+| GET | `/api/ping` | reachability check for the app |
 
 Deep link to a sentence: `#/book/<id>/<chapter>/<sentence>`.
 

@@ -54,11 +54,11 @@ let libTimer;
 async function showLibrary() {
   stopUiLoop();
   clearInterval(libTimer);
-  const all = await api("/api/books");
+  const all = await getBooks(() => { if (!location.hash) showLibrary(); });
   const books = all.filter((b) => b.type !== "article");
   const arts = all.filter((b) => b.type === "article" && b.shelf);
   const cont = all.find((b) => b.progress && !b.finished) || all.find((b) => b.progress);
-  const cover = (b) => b.cover ? `<img src="${b.cover}" alt="">` : `<div class="nocover">${esc(b.title)}</div>`;
+  const cover = (b, eager) => coverImg(b, eager);
   const pct = (b) => { if (!b.progress || !b.hours) return 0; return Math.min(100, (bookPos(b) / (b.hours * 3600)) * 100); };
   const status = (b) => {
     if (b.failed) return `<div class="bs" title="${esc(b.failed)}">⚠ ${esc(b.failed)}</div>`;
@@ -74,14 +74,15 @@ async function showLibrary() {
       <label class="pill primary">+ Book<input type="file" accept=".epub,application/epub+zip,.pdf,.mobi,.azw3" hidden id="up"></label>
       <button class="pill" id="addpod">+ Podcast</button>
       <button class="pill" id="set">Aa</button></div>
+    ${offBar()}
     ${a2hsHint() ? `<div class="a2hs" id="a2hs"><div><b>Add Lectern to your Home Screen</b><br>Tap <b>Share</b> <span class="shr">⬆︎</span> below, then <b>Add to Home Screen</b>. It then opens full screen like an app, with lock-screen controls.</div><button class="ib" id="a2hsx" aria-label="Dismiss">✕</button></div>` : ""}
-    ${cont ? `<div class="continue" data-id="${cont.id}">${cover(cont)}<div class="meta"><div class="k">Continue listening</div>
+    ${cont ? `<div class="continue" data-id="${cont.id}">${cover(cont, true)}<div class="meta"><div class="k">Continue listening</div>
       <div class="t">${esc(cont.title)}</div><div class="s">${esc(cont.shelf ? cont.shelf.join(" › ") : cont.author)} · ${Math.round(pct(cont))}% · ${fmtHM(cont.hours * 3600 - bookPos(cont))} left</div></div>
       <button class="play" aria-label="Play">▶</button></div>` : ""}
     ${arts.length ? `<div class="section-t">Collections</div>${hubTile(arts)}` : ""}
     <div class="section-t">Library</div>
-    <div class="grid">${books.map((b) => `<button class="bk" data-id="${b.id}"><div class="cv">${cover(b)}
-      ${b.progress ? `<div class="bar"><i style="width:${pct(b)}%"></i></div>` : ""}</div>
+    <div class="grid">${books.map((b, k) => `<button class="bk${b.id && !onPhone(b.id) ? " na" : ""}" data-id="${b.id}"><div class="cv">${cover(b, k < 6)}
+      ${b.progress ? `<div class="bar"><i style="width:${pct(b)}%"></i></div>` : ""}${b.id ? `<span class="dlb" data-dl="${b.id}">${dlBadge(b.id)}</span>` : ""}</div>
       <div class="bt">${esc(b.title)}</div><div class="ba">${esc(b.author)}</div>${status(b)}</button>`).join("")}</div>
     ${books.length ? "" : '<p style="color:var(--ink2)">No books yet. Add an EPUB, or drop files into the inbox folder on the computer that runs Lectern.</p>'}
   </div>`;
@@ -89,6 +90,7 @@ async function showLibrary() {
   $$(".bk").forEach((el) => (el.onclick = () => { if (el.dataset.id !== "null") location.hash = "#/book/" + el.dataset.id; else toast("Still importing, a few seconds"); }));
   const c = $(".continue"); if (c) c.onclick = () => { autoplayNext = true; location.hash = "#/book/" + c.dataset.id; };
   $("#set").onclick = () => settingsSheet();
+  bindOffBar();
   const hx = $("#a2hsx"); if (hx) hx.onclick = () => { LS.set("a2hsDone", 1); $("#a2hs").remove(); };
   $("#addpod").onclick = () => openSheet(`<h3>Add a podcast</h3>
     <p class="sub" style="color:var(--ink2)">Paste the show's RSS feed URL (on the show's website, or search "<show> RSS feed"). The newest 3 episodes are downloaded and transcribed on the laptop for read-along; new episodes are checked every 6 hours.</p>
@@ -101,7 +103,7 @@ async function showLibrary() {
       const r = await fetch("/api/podcast", { method: "POST", body: JSON.stringify({ url }), headers: { "Content-Type": "application/json" } });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) { $("#podgo").textContent = "Subscribe"; return toast(j.error || "Could not add it", 5000); }
-      closeSheet(); toast("Subscribed. Episodes appear as they are transcribed."); showLibrary();
+      closeSheet(); toast("Subscribed. Episodes appear as they are transcribed."); booksMem = null; showLibrary();
     };
   });
   $("#up").onchange = async (e) => {
@@ -110,7 +112,7 @@ async function showLibrary() {
     try {
       const r = await fetch("/api/upload?name=" + encodeURIComponent(f.name), { method: "POST", body: f });
       if (!r.ok) { let m = r.status; try { m = (await r.json()).error || m; } catch {} return toast("Not added: " + m, 6000); }
-      toast("Uploaded. It appears in the library in a few seconds."); setTimeout(showLibrary, 800);
+      toast("Uploaded. It appears in the library in a few seconds."); setTimeout(() => { booksMem = null; showLibrary(); }, 800);
     } catch (err) { toast("Upload failed: " + err.message); }
   };
   if (all.some((b) => (b.pending && !b.failed) || b.ready < b.total))
@@ -169,10 +171,10 @@ function artState(b) {
 }
 function artRow(b, k, crumb, extra = "") {
   const charts = b.nfig ? `<span class="ac" title="${b.ndesc ? b.ndesc + " described aloud" : ""}">▦ ${b.nfig} chart${b.nfig > 1 ? "s" : ""}${b.ndesc ? " · 🔊" : ""}</span>` : "";
-  return `<li><div class="art${b.finished ? " done" : ""}" data-id="${b.id}" role="button" tabindex="0">
+  return `<li><div class="art${b.finished ? " done" : ""}${onPhone(b.id) ? "" : " na"}" data-id="${b.id}" role="button" tabindex="0">
     ${k != null ? `<span class="no">${k}</span>` : ""}<span class="am">${crumb ? `<span class="acr">${esc(crumb)}</span>` : ""}<span class="at">${esc(b.title)}</span>
     ${b.description ? `<span class="ad">${esc(b.description)}</span>` : ""}
-    <span class="as">${artState(b)}${charts}</span>${extra}</span>
+    <span class="as">${artState(b)}${charts}<span class="dlb" data-dl="${b.id}">${dlBadge(b.id)}</span></span>${extra}</span>
     <button class="ib amore" data-more="${b.id}" aria-label="More">⋯</button>
     ${inProgress(b) && b.hours ? `<span class="ab"><i style="width:${artPct(b)}%"></i></span>` : ""}</div></li>`;
 }
@@ -193,11 +195,14 @@ function artMenu(b, rerender) {
       ${b.finished || inProgress(b) ? `<button class="row" data-a="unheard">○ Mark as not heard (start over)</button>` : ""}
       ${!b.finished ? `<button class="row" data-a="heard">✓ Mark as heard</button>` : ""}
       ${b.nfig ? `<button class="row" data-a="charts">▦ See its ${b.nfig} chart${b.nfig > 1 ? "s" : ""}</button>` : ""}
+      ${dlRow(b.id)}
     </div>`, (sh) => {
     sh.querySelectorAll("[data-a]").forEach((el) => (el.onclick = async () => {
       const a = el.dataset.a; closeSheet();
+      if (a === "dl") return dlAction(b.id, b.title);
       if (a === "play") { autoplayNext = true; location.hash = "#/book/" + b.id; return; }
       if (a === "charts") { openFiguresOnLoad = true; location.hash = "#/book/" + b.id; return; }
+      if (!net.up && (a === "unheard" || a === "heard")) return toast("Needs the Lectern server: try again when it is reachable");
       if (a === "unheard") { await fetch("/api/progress/" + b.id, { method: "DELETE" }); LS.set("prog." + b.id, null); toast("Marked as not heard"); }
       if (a === "heard") {
         const bk = await api("/api/books/" + b.id); const last = bk.chapters.filter((c) => c.kind === "audio").pop();
@@ -206,7 +211,7 @@ function artMenu(b, rerender) {
         LS.set("prog." + b.id, null);
         toast("Marked as heard");
       }
-      rerender();
+      booksMem = null; rerender();
     }));
   });
 }
@@ -222,12 +227,13 @@ const hitHtml = (b) => { const h = textHits.res[b.id]; if (!h) return "";
 
 async function showHub() {
   stopUiLoop(); clearInterval(libTimer);
-  const [all, meta] = await Promise.all([api("/api/books"), loadShelfMeta()]);
+  const [all, meta] = await Promise.all([getBooks(() => { if (location.hash === "#/tr" && document.activeElement?.id !== "hq") showHub(); }), loadShelfMeta()]);
   const arts = all.filter((b) => b.type === "article" && b.shelf);
   const tree = shelfTree(arts), st = shelfStats(arts);
   const cont = arts.filter(inProgress).sort((a, b) => ((b.progress?.updated || "") > (a.progress?.updated || "") ? 1 : -1))[0];
   app.innerHTML = `<div class="lib shelfv hub">
     <div class="lib-head"><button class="ib back" id="sback" aria-label="Back to the library">‹</button><h1>${ART_LOGO}Articles</h1></div>
+    ${offBar()}
     <div class="sn hubsum">${statLine(st)}${st.charts ? ` · ${st.charts} charts` : ""}</div>
     <div class="search"><span>⌕</span><input id="hq" type="search" placeholder="Search titles, sections, people, topics" value="${esc(hubState.q)}" autocomplete="off"><button class="ib" id="hqx" aria-label="Clear"${hubState.q ? "" : " hidden"}>✕</button></div>
     <div id="hfil"></div>
@@ -272,6 +278,7 @@ async function showHub() {
   q.oninput = () => { hubState.q = q.value; $("#hqx").hidden = !q.value; body(); };
   $("#hqx").onclick = () => { hubState.q = ""; q.value = ""; $("#hqx").hidden = true; body(); q.focus(); };
   $("#sback").onclick = () => (location.hash = "");
+  bindOffBar();
   const c = $(".continue"); if (c) c.onclick = () => { autoplayNext = true; location.hash = "#/book/" + c.dataset.id; };
   if (arts.some((b) => b.ready < b.total)) libTimer = setInterval(() => { if (location.hash === "#/tr" && document.activeElement !== q) showHub(); }, 20000);
 }
@@ -279,7 +286,8 @@ async function showHub() {
 async function showShelf(top, sub) {
   stopUiLoop(); clearInterval(libTimer);
   if (sub == null) { location.replace("#/tr"); return; }
-  const [all, meta] = await Promise.all([api("/api/books"), loadShelfMeta()]);
+  const here = location.hash;
+  const [all, meta] = await Promise.all([getBooks(() => { if (location.hash === here) showShelf(top, sub); }), loadShelfMeta()]);
   const T = shelfTree(all.filter((b) => b.type === "article")).find((x) => x.name === top);
   const S = T && T.subs.find((x) => x.name === sub);
   if (!S) { location.hash = "#/tr"; return; }
@@ -292,7 +300,9 @@ async function showShelf(top, sub) {
     <h1 class="fold">${esc(sub)}</h1>
     ${sm.summary ? `<p class="ss fsum">${esc(sm.summary)}</p>` : ""}
     <div class="shead"><div class="sn">${statLine(st)}${st.charts ? ` · ${st.charts} charts` : ""}</div>
-      ${next ? `<button class="pill primary" id="snext">▶ ${inProgress(next) ? "Continue" : "Play next"}: ${esc(next.title)}</button>` : ""}</div>
+      ${next ? `<button class="pill primary" id="snext">▶ ${inProgress(next) ? "Continue" : "Play next"}: ${esc(next.title)}</button>` : ""}
+      <button class="pill" id="sdl">${folderDlLabel(items)}</button></div>
+    ${offBar()}
     <div id="hfil"></div><div id="hbody"></div></div>`;
   const body = () => {
     $("#hfil").innerHTML = filterChips(items);
@@ -313,13 +323,15 @@ async function showShelf(top, sub) {
   };
   body();
   $("#sback").onclick = () => (location.hash = "#/tr");
+  bindOffBar();
+  $("#sdl").onclick = () => folderDownload(items, () => { const e = $("#sdl"); if (e) e.textContent = folderDlLabel(items); });
   const nb = $("#snext"); if (nb) nb.onclick = () => { autoplayNext = true; location.hash = "#/book/" + next.id; };
   if (items.some((b) => b.ready < b.total)) libTimer = setInterval(() => { if (location.hash.startsWith("#/shelf/")) showShelf(top, sub); }, 20000);
 }
 // the next article to play after this one ends: the following unfinished one in the same sub-shelf
 async function nextArticle() {
   if (!book?.shelf || settings.artNext === false) return null;
-  const all = await api("/api/books").catch(() => []);
+  const all = await getBooks().catch(() => []);
   const same = all.filter((b) => b.type === "article" && b.shelf && b.shelf[0] === book.shelf[0] && b.shelf[1] === book.shelf[1]).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   const k = same.findIndex((b) => b.id === book.id);
   return same.slice(k + 1).find((b) => !b.finished && b.total && b.ready === b.total) || null;
@@ -332,11 +344,7 @@ function a2hsHint() {
 }
 // listened seconds into the book (from saved progress, using chapter durations known to the list)
 const durCache = {};
-function bookPos(b) {
-  const d = durCache[b.id]; const p = b.progress; if (!p) return 0;
-  if (!d) return 0;
-  return d.slice(0, p.ch).reduce((s, x) => s + x, 0) + p.t;
-}
+const bookPos = (b) => (b.progress ? b.listened || 0 : 0);
 
 // ====================================================================== player state
 let book = null;         // book.json
@@ -358,7 +366,7 @@ async function showBook(id) {
   clearInterval(libTimer);
   book = await api("/api/books/" + id);
   durCache[id] = book.chapters.map((c) => c.dur || 0);
-  marks = await api("/api/marks/" + id).catch(() => []);
+  marks = [...(await api("/api/marks/" + id).catch(() => [])), ...pendingMarks().filter((p) => p.book === id).map((p) => p.mk)];
   figs = await loadFigs(id);
   fdesc = await api(`/lib/${id}/figdesc.json`).catch(() => ({}));
   const local = LS.get("prog." + id, null);
@@ -371,6 +379,7 @@ async function showBook(id) {
   await loadChapter(startCh, prog ? prog.t : 0, autoplayNext, prog);
   autoplayNext = false;
   startUiLoop();
+  if (dl.index[id]?.done && net.up && Date.now() - (dl.synced[id] || 0) > 10 * 60e3) { dl.synced[id] = Date.now(); download(id, { quiet: true }).catch(() => {}); }
   if (openFiguresOnLoad) { openFiguresOnLoad = false; if (figs.all.length) { figuresSheet(); return; } }
   const away = prog?.updated ? (Date.now() - Date.parse(prog.updated)) / 3600e3 : 0;
   if (away >= (settings.recapHours ?? 12) && (settings.recapHours ?? 12) > 0) { tick(true); recapSheet(true); }
@@ -443,7 +452,7 @@ async function loadChapter(i, t = 0, play = false, prog = null) {
   figKey = "*"; figShownId = null; figPage = 0; figPauseAt = null; figDescAt = null;
   if (ch.kind === "audio" && ch.audio) {
     const src = `/lib/${book.id}/${ch.audio}?v=${encodeURIComponent(ch.voice || "")}${meta?.dur || ""}`;
-    if (!audio.src.endsWith(src)) { audio.src = src; audio.load(); }
+    if (audioKey !== src) { audioKey = src; setAudioSrc((await localAudio(`/lib/${book.id}/${ch.audio}`)) || src); }
     await new Promise((ok) => { if (audio.readyState >= 1) ok(); else audio.addEventListener("loadedmetadata", ok, { once: true }); setTimeout(ok, 4000); });
     // the chapter was re-narrated since this position was saved (new voice or pauses): resume at the same sentence
     if (prog && prog.audio && prog.audio !== ch.audio && Number.isInteger(prog.sid) && ch.sents[prog.sid]?.a != null) t = ch.sents[prog.sid].a;
@@ -451,7 +460,7 @@ async function loadChapter(i, t = 0, play = false, prog = null) {
     audio.playbackRate = audio.defaultPlaybackRate = speed;
     if (play) audio.play().catch(() => {});
   } else {
-    audio.removeAttribute("src"); audio.load();
+    audioKey = ""; setAudioSrc(null);
     const why = ch.kind === "text" ? "This section is text-only (notes / references): it is not narrated."
       : book.type === "podcast" ? "This episode is still being downloaded and transcribed on the laptop." : "This chapter is still being narrated on the laptop. You can read it meanwhile.";
     $("#text").insertAdjacentHTML("afterbegin", `<div class="textonly">${why}</div>`);
@@ -459,6 +468,7 @@ async function loadChapter(i, t = 0, play = false, prog = null) {
   setMediaSession();
   tick(true);
   saveProgress(false);
+  if (ch.kind === "audio") prefetchAhead();
 }
 
 function gotoChapter(i, t = 0, play = false, prog = null) { if (i == null) return; saveProgress(true); loadChapter(i, t, play, prog).then(() => scrollToCur(true, true)); }
@@ -985,7 +995,7 @@ function saveProgress(remote) {
   if (!book || chIdx < 0) return;
   const p = { ch: chIdx, t: Math.round((audio.currentTime || 0) * 10) / 10, sid: curSid >= 0 ? curSid : null, audio: ch?.audio || "", speed, updated: new Date().toISOString(), device: deviceId };
   LS.set("prog." + book.id, p);
-  if (remote) fetch("/api/progress/" + book.id, { method: "PUT", body: JSON.stringify(p), headers: { "Content-Type": "application/json" }, keepalive: true }).catch(() => {});
+  if (remote) pushProgress(book.id, p);
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveProgress(true); });
 window.addEventListener("pagehide", () => saveProgress(true));
@@ -1036,7 +1046,10 @@ function chaptersSheet() {
 async function addMark(kind, sid = curSid, note = "") {
   if (sid < 0 && ch.sents.length) sid = 0;
   const s = ch.sents[sid];
-  const mk = await api("/api/marks/" + book.id, { method: "POST", body: JSON.stringify({ ch: chIdx, sid, t: s?.a ?? audio.currentTime, text: s?.x || "", note, kind }) });
+  const body = { ch: chIdx, sid, t: s?.a ?? audio.currentTime, text: s?.x || "", note, kind };
+  let mk;
+  try { mk = await api("/api/marks/" + book.id, { method: "POST", body: JSON.stringify(body) }); }
+  catch { mk = queueMark(book.id, body); }
   marks.push(mk);
   if (kind === "highlight" && sentEls[sid]) sentEls[sid].classList.add("hl");
   toast(kind === "highlight" ? "Highlighted" : "Bookmarked: " + fmt(mk.t));
@@ -1053,7 +1066,7 @@ function sentenceSheet(sid) {
     $("#a-play").onclick = () => { closeSheet(); if (s.a != null) { audio.currentTime = s.a; play(); } };
     $("#a-hl").onclick = async () => {
       closeSheet();
-      if (isHl) { await fetch(`/api/marks/${book.id}?id=${isHl.id}`, { method: "DELETE" }); marks = marks.filter((m) => m !== isHl); sentEls[sid]?.classList.remove("hl"); }
+      if (isHl) { if (await deleteMark(book.id, isHl.id)) { marks = marks.filter((m) => m !== isHl); sentEls[sid]?.classList.remove("hl"); } }
       else addMark("highlight", sid);
     };
     $("#a-note").onclick = () => noteSheet(sid);
@@ -1075,7 +1088,7 @@ function marksSheet() {
     : '<p style="color:var(--ink2)">Nothing yet. Tap 🔖 Mark while listening, or long-press a sentence to highlight it.</p>'}`, (sh) => {
     $$("[data-id]", sh).forEach((b) => (b.onclick = () => { const m = marks.find((x) => x.id === b.dataset.id); closeSheet(); gotoChapter(m.ch, m.t, true, { sid: m.sid, audio: "mark" }); }));
     $$("[data-del]", sh).forEach((b) => (b.onclick = async () => {
-      await fetch(`/api/marks/${book.id}?id=${b.dataset.del}`, { method: "DELETE" }); marks = marks.filter((m) => m.id !== b.dataset.del);
+      if (!(await deleteMark(book.id, b.dataset.del))) return; marks = marks.filter((m) => m.id !== b.dataset.del);
       if (book && ch) renderText(); marksSheet();
     }));
   });
@@ -1100,6 +1113,7 @@ function voiceSheet() {
 function settingsSheet() {
   const seg = (key, vals, labels) => `<div class="seg" data-k="${key}">${vals.map((v, i) => `<button data-v="${v}" class="${settings[key] == v ? "on" : ""}">${labels[i]}</button>`).join("")}</div>`;
   openSheet(`<h3>Display & controls</h3>
+    <button class="row" id="s-dl"><span class="grow">⤓ Downloads & storage <span class="sub">(${Object.keys(dl.index).length} on this phone)</span></span></button>
     <div class="lbl">Theme</div>${seg("theme", ["light", "sepia", "dark"], ["Light", "Sepia", "Dark"])}
     <div class="lbl">Text size</div>${seg("fs", [16, 18, 19, 21, 24], ["S", "M", "Default", "L", "XL"])}
     <div class="lbl">Skip back</div>${seg("back", [5, 10, 15, 30], ["5 s", "10 s", "15 s", "30 s"])}
@@ -1111,6 +1125,7 @@ function settingsSheet() {
     <div class="lbl">When a chart without a description comes up</div>${seg("figPause", ["none", "pause"], ["Keep playing", "Pause to look"])}
     <div class="lbl">Chart on the lock screen while it is discussed</div>${seg("figLock", [true, false], ["On", "Off"])}
     <div class="lbl">Keep the screen on while a chart is shown</div>${seg("figWake", [true, false], ["On", "Off"])}`, (sh) => {
+    $("#s-dl").onclick = dlSheet;
     $$(".seg", sh).forEach((g) => $$("button", g).forEach((b) => (b.onclick = () => {
       const k = g.dataset.k; let v = b.dataset.v; v = v === "true" ? true : v === "false" ? false : isNaN(+v) ? v : +v;
       settings[k] = v; saveSettings(); $$("button", g).forEach((x) => x.classList.toggle("on", x === b));
@@ -1124,12 +1139,14 @@ function menuSheet() {
     <button class="row" id="m-marks"><span class="grow">🔖 Bookmarks & highlights <span class="sub">(${marks.length})</span></span></button>
     ${figs.all.length ? `<button class="row" id="m-figs"><span class="grow">▦ Figures & charts <span class="sub">(${figs.all.length})</span></span></button>` : ""}
     <button class="row" id="m-vault"><span class="grow">◆ Send marks to Obsidian now <span class="sub">(else 10 min after the last change)</span></span></button>
+    ${dlRow(book.id)}
     <button class="row" id="m-m4b"><span class="grow">⤓ Download as M4B audiobook <span class="sub">(chapters + cover)</span></span></button>
     <button class="row" id="m-voice"><span class="grow">🎙 Narrator voice</span></button>
     <button class="row" id="m-set"><span class="grow">Aa Display & controls</span></button>
     <button class="row" id="m-share"><span class="grow">↗ Share link to this book</span></button>
     <div class="sub" style="color:var(--ink2);margin-top:12px">${esc(book.author)}${book.publisher ? " · " + esc(book.publisher) : ""}${book.date ? " · " + esc(String(book.date).slice(0, 4)) : ""}</div>`, () => {
     $("#m-recap").onclick = () => recapSheet(false); $("#m-marks").onclick = marksSheet;
+    $("[data-a=dl]").onclick = () => { closeSheet(); dlAction(book.id, book.title); };
     const mf = $("#m-figs"); if (mf) mf.onclick = figuresSheet;
     $("#m-m4b").onclick = async () => {
       closeSheet(); toast("Building the M4B… (about 15 s)", 15000);
@@ -1157,6 +1174,283 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "]") setSpeed(speed + 0.05);
 });
 
+// ====================================================================== offline (docs/OFFLINE.md)
+// The app opens from the service worker's cache; the lists below come from the last copy at once and refresh when the
+// server answers. Downloads live in the "lectern-dl" cache (one /__dl/<id> record per book plus its files), the playing
+// book's current and next chapter in "lectern-ahead". Progress and marks made while the server is out of reach wait in
+// localStorage and are sent when it is back (newest progress wins on the server, as before).
+const DL_CACHE = "lectern-dl", AHEAD_CACHE = "lectern-ahead";
+const hasCaches = "caches" in window;
+const net = { up: navigator.onLine, at: 0 };
+async function ping() {
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 4000);
+  let up = false;
+  try { up = (await fetch("/api/ping", { cache: "no-store", signal: ctl.signal })).ok; } catch {}
+  clearTimeout(t);
+  const was = net.up; net.up = up; net.at = Date.now();
+  document.documentElement.classList.toggle("is-offline", !up);
+  if (up) { flushSync(); resumeDownloads(); if (!was && !book) route(); }
+  return up;
+}
+window.addEventListener("online", ping);
+window.addEventListener("offline", () => { net.up = false; document.documentElement.classList.add("is-offline"); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && Date.now() - net.at > 10e3) ping(); });
+
+// the slim bar shown (by CSS) while the server is out of reach; tap to check again
+const offBar = () => `<button class="offbar" id="offbar"><b>Can't reach the Lectern server.</b> Showing what is saved on this phone${Object.keys(dl.index).length ? ` · ${Object.values(dl.index).filter((r) => r.done).length} downloaded` : ""}. Tap to retry.</button>`;
+const bindOffBar = () => { const b = $("#offbar"); if (b) b.onclick = async () => { b.textContent = "Checking…"; if (!(await ping())) b.outerHTML = offBar(), bindOffBar(); }; };
+
+// ---- the book list: last copy first (instant, and offline), the fresh one re-renders the view if it changed
+let booksMem = null;
+async function getBooks(onChange) {
+  const fresh = fetch("/api/books").then((r) => (r.ok ? r.text() : Promise.reject(new Error(r.status))));
+  let have = booksMem;
+  if (!have && hasCaches) have = await caches.match("/api/books").then((r) => r && r.text()).catch(() => null);
+  if (!have) { booksMem = await fresh; return parseBooks(booksMem); }
+  fresh.then((t) => { if (t !== have && t !== booksMem) { booksMem = t; if (onChange) onChange(); } }).catch(() => {});
+  return parseBooks(have);
+}
+// progress saved on this phone but not yet on the server (listened offline) shows in the lists too
+function parseBooks(text) {
+  const all = JSON.parse(text);
+  for (const b of all) {
+    if (!b.id) continue;
+    const lp = LS.get("prog." + b.id, null);
+    if (lp && (lp.updated || "") > (b.progress?.updated || "")) {
+      b.progress = lp;
+      const d = durCache[b.id]; if (d) b.listened = d.slice(0, lp.ch).reduce((s, x) => s + x, 0) + (lp.t || 0);
+    }
+  }
+  const key = (b) => (b.id ? b.progress?.updated || b.added || "" : "~");
+  return all.sort((a, b) => (key(b) > key(a) ? 1 : key(b) < key(a) ? -1 : 0));
+}
+
+// covers: small thumbnails, the first screen loaded at once (and so cached for the next offline start)
+function coverImg(b, eager) {
+  const src = b.thumb || b.cover;
+  if (!src) return `<div class="nocover">${esc(b.title)}</div>`;
+  return `<img src="${src}" alt="${esc(b.title)}"${eager ? "" : ' loading="lazy"'} decoding="async" onerror="this.outerHTML='<div class=nocover>'+this.alt.replace(/</g,'&lt;')+'</div>'">`;
+}
+
+// ---- progress and marks made while the server is out of reach
+function pushProgress(id, p) {
+  fetch("/api/progress/" + id, { method: "PUT", body: JSON.stringify(p), headers: { "Content-Type": "application/json" }, keepalive: true })
+    .then((r) => { if (!r.ok) throw new Error(r.status); const d = LS.get("dirty", []); if (d.includes(id)) LS.set("dirty", d.filter((x) => x !== id)); })
+    .catch(() => { const d = LS.get("dirty", []); if (!d.includes(id)) LS.set("dirty", [...d, id]); });
+}
+const pendingMarks = () => LS.get("pendingMarks", []);
+function queueMark(id, body) {
+  const mk = { ...body, id: "local-" + Date.now().toString(36), created: new Date().toISOString() };
+  LS.set("pendingMarks", [...pendingMarks(), { book: id, mk }]);
+  toast("Saved on this phone; it goes to the server when it is reachable", 3200);
+  return mk;
+}
+async function deleteMark(id, mid) {
+  if (String(mid).startsWith("local-")) { LS.set("pendingMarks", pendingMarks().filter((p) => p.mk.id !== mid)); return true; }
+  try { const r = await fetch(`/api/marks/${id}?id=${encodeURIComponent(mid)}`, { method: "DELETE" }); if (!r.ok) throw 0; return true; }
+  catch { toast("Can't remove it while the server is out of reach"); return false; }
+}
+let syncing = false;
+async function flushSync() {
+  if (syncing) return; syncing = true;
+  try {
+    for (const id of LS.get("dirty", [])) { const p = LS.get("prog." + id, null); if (p) pushProgress(id, p); else LS.set("dirty", LS.get("dirty", []).filter((x) => x !== id)); }
+    for (const p of pendingMarks()) {
+      const { id: _, created: __, ...body } = p.mk;
+      const r = await fetch("/api/marks/" + p.book, { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }).catch(() => null);
+      if (!r || !r.ok) break;
+      const real = await r.json();
+      LS.set("pendingMarks", pendingMarks().filter((x) => x.mk.id !== p.mk.id));
+      if (book?.id === p.book) { const k = marks.findIndex((m) => m.id === p.mk.id); if (k >= 0) marks[k] = real; }
+    }
+  } finally { syncing = false; }
+}
+
+// ---- downloads
+const dl = { index: {}, busy: {}, synced: {} };  // index: id -> { id, title, bytes, files: [{u, n}], done, at }
+const fmtMB = (n) => (n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : Math.max(0.1, n / 1e6).toFixed(n < 1e7 ? 1 : 0) + " MB");
+const onPhone = (id) => !!dl.index[id]?.done;
+async function loadDlIndex() {
+  if (!hasCaches) return;
+  try {
+    const c = await caches.open(DL_CACHE);
+    for (const k of await c.keys()) {
+      if (!new URL(k.url).pathname.startsWith("/__dl/")) continue;
+      const rec = await (await c.match(k)).json().catch(() => null);
+      if (rec?.id) dl.index[rec.id] = rec;
+    }
+  } catch {}
+}
+const saveRec = (c, rec) => c.put("/__dl/" + rec.id, new Response(JSON.stringify(rec), { headers: { "Content-Type": "application/json" } }));
+function dlBadge(id) {
+  const b = dl.busy[id]; if (b) return `⤓ ${b.total ? Math.floor((b.got / b.total) * 100) : 0}%`;
+  const r = dl.index[id]; return r ? (r.done ? "⤓" : "⤓ paused") : "";
+}
+function dlUi(id) {
+  $$(`[data-dl="${id}"]`).forEach((e) => (e.innerHTML = dlBadge(id)));
+  const s = $("#dlsheet"); if (s && !s.dataset.t) { s.dataset.t = 1; setTimeout(() => { if ($("#dlsheet")) dlSheet(); }, 700); }
+}
+// fetch the book's manifest, keep what is already here, fetch the rest (2 at a time), drop files an update no longer
+// lists. Resumable: a download cut off (app sent to the background, network gone) carries on from where it stopped.
+async function download(id, { quiet = false } = {}) {
+  if (!hasCaches) throw new Error("This browser can't store books");
+  if (dl.busy[id]) return;
+  dl.busy[id] = { got: 0, total: 0, stop: false };
+  dlUi(id);
+  try {
+    const man = await api("/api/offline/" + id);
+    const c = await caches.open(DL_CACHE);
+    const old = dl.index[id];
+    if (old) { const keep = new Set(man.files.map((f) => f.u)); for (const f of old.files || []) if (!keep.has(f.u)) await c.delete(f.u, { ignoreSearch: true }); }
+    const todo = []; let have = 0;
+    for (const f of man.files) { if (!f.u.startsWith("/api/") && (await c.match(f.u))) have += f.n; else todo.push(f); }
+    const need = man.bytes - have;
+    if (navigator.storage?.estimate) {
+      const est = await navigator.storage.estimate().catch(() => null);
+      if (est?.quota && est.quota - est.usage < need * 1.1 + 50e6) throw new Error(`Not enough space: needs ${fmtMB(need)}, ${fmtMB(Math.max(0, est.quota - est.usage))} free for Lectern`);
+    }
+    if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
+    const rec = { id, title: man.title, type: man.type, bytes: man.bytes, files: man.files, done: false, at: new Date().toISOString() };
+    dl.index[id] = rec; await saveRec(c, rec);
+    const st = dl.busy[id]; st.total = man.bytes; st.got = have;
+    let k = 0;
+    const worker = async () => {
+      while (k < todo.length && !st.stop) {
+        const f = todo[k++];
+        const r = await fetch(f.u, { cache: "no-store" });
+        if (!r.ok) { if (r.status === 404) continue; throw new Error(`${r.status} on ${f.u}`); }
+        await c.put(f.u, r);
+        st.got += f.n; dlUi(id);
+      }
+    };
+    await Promise.all([worker(), worker()]);
+    if (st.stop) return;
+    rec.done = true; rec.at = new Date().toISOString(); await saveRec(c, rec);
+    dl.synced[id] = Date.now();
+    if (!quiet) toast(`On this phone: ${man.title} (${fmtMB(man.bytes)})`);
+  } finally { delete dl.busy[id]; dlUi(id); }
+}
+async function removeDownload(id) {
+  if (dl.busy[id]) dl.busy[id].stop = true;
+  const c = await caches.open(DL_CACHE);
+  for (const f of dl.index[id]?.files || []) await c.delete(f.u, { ignoreSearch: true });
+  await c.delete("/__dl/" + id);
+  delete dl.index[id]; dlUi(id);
+}
+// carry on downloads that were cut off; refresh finished ones about twice a day (new chapters, a new voice)
+let resumed = 0;
+function resumeDownloads() {
+  if (Date.now() - resumed < 60e3) return; resumed = Date.now();
+  const stale = 12 * 3600e3;
+  (async () => {
+    for (const r of Object.values(dl.index)) {
+      if (!net.up) return;
+      if (!r.done || Date.now() - Date.parse(r.at || 0) > stale) await download(r.id, { quiet: true }).catch(() => {});
+    }
+  })();
+}
+function dlRow(id) {
+  const r = dl.index[id], b = dl.busy[id];
+  const label = b ? `⤓ Downloading… ${dlBadge(id).slice(2)} <span class="sub">(tap to stop)</span>`
+    : r?.done ? `✓ On this phone <span class="sub">(${fmtMB(r.bytes)}) · tap to remove</span>`
+    : r ? `⤓ Finish the download <span class="sub">(${fmtMB(r.bytes)})</span>` : `⤓ Download to this phone <span class="sub">(plays with no connection)</span>`;
+  return `<button class="row" data-a="dl"><span class="grow">${label}</span></button>`;
+}
+async function dlAction(id, title) {
+  if (dl.busy[id]) { dl.busy[id].stop = true; toast("Download stopped; tap again to carry on later"); return; }
+  if (dl.index[id]?.done) { if (confirm(`Remove "${title}" from this phone? It stays on the server.`)) { await removeDownload(id); toast("Removed from this phone"); } return; }
+  if (!net.up && !(await ping())) return toast("Downloads need the Lectern server: connect and try again");
+  try {
+    const man = await api("/api/offline/" + id);
+    if (!dl.index[id] && man.bytes > 150e6 && !confirm(`Download "${man.title}" (${fmtMB(man.bytes)}) to this phone?`)) return;
+    toast(`Downloading ${fmtMB(man.bytes)}… keep Lectern open until it finishes`, 3500);
+    await download(id);
+  } catch (e) { toast("Download failed: " + e.message, 5000); }
+}
+// a whole folder of articles in one go (small files)
+const folderDlLabel = (items) => { const ready = items.filter((b) => b.total && b.ready === b.total); const n = ready.filter((b) => onPhone(b.id)).length;
+  return ready.some((b) => dl.busy[b.id]) ? "⤓ Downloading…" : n && n === ready.length ? `✓ ${n} on this phone` : `⤓ Save ${n ? "the rest" : "folder"} to this phone`; };
+async function folderDownload(items, update) {
+  const ready = items.filter((b) => b.total && b.ready === b.total && !onPhone(b.id));
+  if (!ready.length) { toast("Everything in this folder is on this phone (remove in Aa › Downloads)"); return; }
+  if (!net.up && !(await ping())) return toast("Downloads need the Lectern server: connect and try again");
+  toast(`Saving ${ready.length} articles… keep Lectern open`, 3000);
+  for (const b of ready) { await download(b.id, { quiet: true }).catch(() => {}); update(); }
+  toast("Folder saved on this phone"); update();
+}
+async function dlSheet() {
+  const recs = Object.values(dl.index).sort((a, b) => (b.at || "").localeCompare(a.at || ""));
+  const est = navigator.storage?.estimate ? await navigator.storage.estimate().catch(() => null) : null;
+  const persisted = navigator.storage?.persisted ? await navigator.storage.persisted().catch(() => false) : false;
+  const total = recs.reduce((s, r) => s + (r.bytes || 0), 0);
+  openSheet(`<div id="dlsheet"><h3>Downloads & storage</h3>
+    <p class="sub" style="color:var(--ink2);margin-top:-4px">Downloaded books play with no connection; listening progress and marks are sent to the server when it is reachable again.</p>
+    ${recs.length ? recs.map((r) => `<div class="row"><span class="grow">${esc(r.title)}<div class="sub">${fmtMB(r.bytes)} · ${dl.busy[r.id] ? dlBadge(r.id) : r.done ? "on this phone" : "not finished"}</div></span>
+      ${r.done || dl.busy[r.id] ? "" : `<button class="pill" data-go="${r.id}">Finish</button>`}<button data-rm="${r.id}" aria-label="Remove">✕</button></div>`).join("")
+      : '<p style="color:var(--ink2)">Nothing downloaded yet. In a book, ⋯ › Download to this phone; in an article folder, Save folder.</p>'}
+    <div class="lbl">Storage</div>
+    <p class="sub" style="color:var(--ink2);line-height:1.5">Downloads: ${fmtMB(total)}${est ? ` · Lectern uses ${fmtMB(est.usage || 0)} in all (with the app, library list, covers and the next chapter of what is playing), ${fmtMB(Math.max(0, (est.quota || 0) - (est.usage || 0)))} more allowed` : ""}.<br>
+      ${persisted ? "Protected: the phone won't clear these on its own." : "Not marked as protected yet: if the phone runs very low on space it may clear them. Open Lectern from the Home Screen and download once to ask for protection."}</p>
+    <div class="row2">${recs.length ? '<button class="pill" id="dl-all">Remove all downloads</button>' : ""}<button class="pill ghost" id="dl-small">Clear cached covers & lists</button></div></div>`, (sh) => {
+    $$("[data-rm]", sh).forEach((b) => (b.onclick = async () => { const r = dl.index[b.dataset.rm]; if (!confirm(`Remove "${r.title}" from this phone?`)) return; await removeDownload(r.id); dlSheet(); }));
+    $$("[data-go]", sh).forEach((b) => (b.onclick = () => { download(b.dataset.go).catch((e) => toast(e.message, 4000)); }));
+    const all = $("#dl-all", sh); if (all) all.onclick = async () => { if (!confirm("Remove every download from this phone?")) return; for (const id of Object.keys(dl.index)) await removeDownload(id); dlSheet(); };
+    $("#dl-small", sh).onclick = async () => { for (const n of ["lectern-data", "lectern-img", AHEAD_CACHE]) await caches.delete(n); booksMem = null; toast("Cleared; they fill again as you browse"); dlSheet(); };
+  });
+}
+
+// ---- audio from this phone when it is here: a download, or the current/next chapter fetched ahead while online.
+// Played from a blob URL rather than through the service worker (iOS asks for audio in byte ranges; a blob needs none).
+let audioKey = "", audioBlobUrl = null;
+async function localAudio(path) {
+  if (!hasCaches) return null;
+  try {
+    const r = (await (await caches.open(DL_CACHE)).match(path, { ignoreSearch: true })) || (await (await caches.open(AHEAD_CACHE)).match(path, { ignoreSearch: true }));
+    return r ? URL.createObjectURL(await r.blob()) : null;
+  } catch { return null; }
+}
+function setAudioSrc(src) {
+  if (audioBlobUrl && audioBlobUrl !== src) { URL.revokeObjectURL(audioBlobUrl); audioBlobUrl = null; }
+  if (src && src.startsWith("blob:")) audioBlobUrl = src;
+  if (src) audio.src = src; else audio.removeAttribute("src");
+  audio.load();
+}
+audio.addEventListener("error", () => { if (audio.src && !net.up) toast("This chapter isn't on this phone. Download the book while connected to play it offline.", 4500); });
+// keep the playing chapter and the next one on the phone (at most 4 audio files), so a dropped connection or a short
+// trip offline does not stop the book. Skipped for downloaded books and when the phone asks to save data.
+let aheadBusy = false;
+async function prefetchAhead() {
+  if (aheadBusy || !hasCaches || !net.up || !book || navigator.connection?.saveData || dl.index[book.id]?.done) return;
+  aheadBusy = true;
+  const id = book.id, at = chIdx;
+  try {
+    await new Promise((ok) => setTimeout(ok, 8000));  // let the chapter start streaming first
+    if (!book || book.id !== id) return;
+    const c = await caches.open(AHEAD_CACHE);
+    for (const i of [at, nextAudio(at)]) {
+      if (i == null || !book.chapters.find((x) => x.i === i)?.ready) continue;
+      const j = i === chIdx && ch ? ch : await api(`/lib/${id}/ch/${String(i).padStart(3, "0")}.json`).catch(() => null);
+      if (!j?.audio) continue;
+      const u = `/lib/${id}/${j.audio}`;
+      if (await c.match(u)) continue;
+      const r = await fetch(u).catch(() => null);
+      if (!r?.ok) continue;
+      await c.put(u, r);
+      const keys = await c.keys();
+      for (const k of keys.slice(0, Math.max(0, keys.length - 4))) await c.delete(k);
+    }
+  } catch {} finally { aheadBusy = false; }
+}
+
+// ---- app updates: a new service worker takes over; reload when nothing is playing (hash routes survive a reload)
+let swUpdated = false;
+if ("serviceWorker" in navigator) {
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (had) { swUpdated = true; maybeReload(); } });
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+}
+function maybeReload() { if (swUpdated && !book && audio.paused && !Object.keys(dl.busy).length && $("#sheet").hidden) location.reload(); }
+
 // ====================================================================== router
 async function route() {
   closeSheet();
@@ -1178,13 +1472,14 @@ async function route() {
     const offline = e instanceof TypeError || !navigator.onLine;
     app.innerHTML = `<div class="lib offline"><h1><img class="mark" src="/icon-180.png" alt="">Lectern</h1>${offline
       ? `<p><b>Can't reach the laptop.</b></p><p class="sub">Make sure Tailscale is switched on in this phone, and the laptop is awake and online. Lectern retries when you come back to it.</p>`
-      : `<p>Could not load: ${esc(e.message)}</p>`}<button class="pill primary" onclick="location.reload()">Retry</button></div>`;
+      : `<p>Could not load: ${esc(e.message)}</p>`}<div class="row2"><button class="pill primary" onclick="location.reload()">Retry</button>${location.hash ? '<a class="pill" href="#">Library</a>' : ""}</div></div>`;
   }
+  maybeReload();
 }
 // came back to the app while it was showing the "can't reach" screen: try again by itself
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && $(".offline")) route(); });
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 window.addEventListener("hashchange", route);
-// warm the chapter-duration cache so library progress % is right
-api("/api/books").then((bs) => Promise.all(bs.filter((b) => b.progress).map((b) => api("/api/books/" + b.id).then((x) => (durCache[b.id] = x.chapters.map((c) => c.dur || 0))))).then(() => { if (!location.hash) showLibrary(); })).catch(() => {});
-route();
+// start: the download list is local and quick, so the first screen already shows what is on this phone; then check
+// the server in the background (sync queued progress and marks, finish interrupted downloads)
+loadDlIndex().finally(route);
+ping();

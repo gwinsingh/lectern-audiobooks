@@ -280,3 +280,11 @@ h1.fold { font-family: var(--serif); font-size: 27px; font-weight: 600; margin: 
 .hit mark { background: rgba(226,168,58,.45); color: inherit; border-radius: 3px; padding: 0 1px; }
 .hits .more { font-size: 12.5px; color: var(--ink2); }
 .hub.searching .continue { display: none; }
+
+/* ---------- offline (docs/OFFLINE.md): bar while the server is out of reach, download badge, dimmed items not on the phone */
+.offbar { display: none; width: 100%; text-align: left; background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin: 0 0 16px; font-size: 14px; line-height: 1.4; color: var(--ink2); }
+.offbar b { color: var(--ink); }
+.is-offline .offbar { display: block; }
+.bk .dlb:not(:empty) { position: absolute; top: 6px; right: 6px; background: rgba(0,0,0,.62); color: #fff; font-size: 12px; line-height: 1; padding: 4px 6px; border-radius: 999px; }
+.as .dlb:not(:empty) { margin-left: 6px; color: var(--accent); }
+.is-offline .bk.na, .is-offline .art.na { opacity: .42; }
