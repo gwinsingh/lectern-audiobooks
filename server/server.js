@@ -5,7 +5,9 @@ const http = require("http");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { spawn } = require("child_process");
+const { spawn, spawnSync } = require("child_process");
+const zlib = require("zlib");
+const crypto = require("crypto");
 
 const HOME = process.env.LECTERN_HOME || path.join(os.homedir(), "Lectern");
 const LIB = path.join(HOME, "library");
@@ -24,8 +26,12 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; ch
 const readJSON = (p, d = null) => { try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return d; } };
 const writeJSON = (p, o) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p + ".tmp", JSON.stringify(o)); fs.renameSync(p + ".tmp", p); };
 const safeId = (s) => /^[a-z0-9-]{1,80}$/.test(s || "");
+// gzip text over ~1 KB when the client takes it: /api/books is ~130 KB of JSON, ~30 KB gzipped (docs/OFFLINE.md)
+const gz = (res, b) => (b.length > 1024 && /\bgzip\b/.test(res.req?.headers["accept-encoding"] || "") ? zlib.gzipSync(b, { level: 6 }) : null);
 const send = (res, code, body, type = "application/json; charset=utf-8", extra = {}) => {
-  const b = typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body);
+  let b = typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body);
+  if (typeof b === "string") b = Buffer.from(b);
+  const z = gz(res, b); if (z) { b = z; extra = { ...extra, "Content-Encoding": "gzip" }; }
   res.writeHead(code, { "Content-Type": type, "Cache-Control": "no-store", ...extra }); res.end(b);
 };
 const body = (req, limit = 2e6) => new Promise((ok, bad) => {
@@ -51,6 +57,10 @@ function serveFile(req, res, file, cache = "no-cache") {
       res.writeHead(206, { ...head, "Content-Range": `bytes ${start}-${end}/${st.size}`, "Content-Length": end - start + 1 });
       if (req.method === "HEAD") return res.end();
       return fs.createReadStream(file, { start, end }).pipe(res);
+    }
+    if (/^(text\/|application\/(json|manifest)|image\/svg)/.test(type) && st.size > 1024 && st.size < 8e6 && req.method !== "HEAD") {
+      const z = gz(res, fs.readFileSync(file));
+      if (z) { res.writeHead(200, { ...head, "Content-Encoding": "gzip", "Content-Length": z.length }); return res.end(z); }
     }
     res.writeHead(200, { ...head, "Content-Length": st.size });
     if (req.method === "HEAD") return res.end();
@@ -116,6 +126,59 @@ function importNow() {
 // files still waiting in the inbox (shown as placeholder cards)
 const inboxFiles = () => { try { return fs.readdirSync(INBOX).filter((f) => /\.(epub|pdf|mobi|azw3?)$/i.test(f)); } catch { return []; } };
 
+// ---- small cover thumbnails for the library grid (cards are ~140 px wide; a few covers are 0.3-1.2 MB).
+// Covers up to 150 KB are served as they are; bigger ones get library/<id>/cover.thumb.jpg (360 px, ffmpeg, made once).
+function thumbFile(id) {
+  const b = readJSON(path.join(LIB, id, "book.json"));
+  if (!b?.cover) return null;
+  const src = path.join(LIB, id, b.cover);
+  let st; try { st = fs.statSync(src); } catch { return null; }
+  if (st.size <= 150e3) return src;
+  const out = path.join(LIB, id, "cover.thumb.jpg");
+  try { if (fs.statSync(out).mtimeMs >= st.mtimeMs) return out; } catch {}
+  const r = spawnSync("ffmpeg", ["-v", "error", "-y", "-i", src, "-vf", "scale=360:-2", "-q:v", "5", out], { windowsHide: true, timeout: 20e3 });
+  return r.status === 0 && fs.existsSync(out) ? out : src;
+}
+const thumbUrl = (id, b) => { if (!b.cover) return null; let v = 0; try { v = Math.floor(fs.statSync(path.join(LIB, id, b.cover)).mtimeMs / 1000); } catch {} return `/thumb/${id}?v=${v}`; };
+
+// ---- offline download manifest for one book: every URL the player needs with no network, and its size.
+// Audio is taken from the chapter files (library/<id>/audio may still hold files of an older voice).
+function offlineManifest(id) {
+  const dir = path.join(LIB, id);
+  const b = readJSON(path.join(dir, "book.json"));
+  if (!b) return null;
+  const files = [];
+  const add = (u, f) => { let n = 0; try { n = fs.statSync(f).size; } catch { return; } files.push({ u, n }); };
+  const lib = (rel) => add(`/lib/${id}/${rel.split("/").map(encodeURIComponent).join("/")}`, path.join(dir, rel));
+  files.push({ u: `/api/books/${id}`, n: 0 }, { u: `/api/marks/${id}`, n: 0 }, { u: `/api/progress/${id}`, n: 0 });
+  const t = thumbUrl(id, b); if (t) { const f = thumbFile(id); if (f) add(t, f); }
+  if (b.cover) lib(b.cover);
+  const imgs = new Set();
+  for (const c of b.chapters) {
+    const rel = `ch/${String(c.i).padStart(3, "0")}.json`;
+    lib(rel);
+    const ch = readJSON(path.join(dir, rel));
+    if (!ch) continue;
+    if (ch.kind === "audio" && ch.audio && c.ready) lib(ch.audio);
+    for (const bl of ch.blocks || []) if (bl.t === "img" && bl.src) imgs.add(bl.src);
+  }
+  const figs = readJSON(path.join(dir, "figs.json"));
+  if (figs) { lib("figs.json"); for (const f of figs.figs || []) { if (f.src) imgs.add(f.src); if (f.sq) imgs.add(f.sq); } }
+  const fd = readJSON(path.join(dir, "figdesc.json"));
+  if (fd) { lib("figdesc.json"); for (const d of Object.values(fd.items || fd)) if (d && d.audio) lib(d.audio); }
+  for (const i of imgs) lib(i);
+  const seen = new Set();
+  const out = files.filter((f) => !seen.has(f.u) && seen.add(f.u));
+  return { id, title: b.title, type: b.type || "book", bytes: out.reduce((s, f) => s + f.n, 0), files: out };
+}
+
+// the service worker carries a build stamp of the app files, so any change to them installs a new worker (docs/OFFLINE.md)
+function appBuild() {
+  const h = crypto.createHash("sha1");
+  for (const f of fs.readdirSync(APP).sort()) { try { const st = fs.statSync(path.join(APP, f)); h.update(f + st.size + ":" + (st.mtimeMs | 0)); } catch {} }
+  return h.digest("hex").slice(0, 10);
+}
+
 // ---- library
 function listBooks() {
   const prog = readJSON(path.join(STATE, "progress.json"), {});
@@ -137,7 +200,7 @@ function listBooks() {
     }
     const finished = !!pr && total > 0 && audio.every((c) => c.ready) && (listened >= total - 20 || (pr.ch >= lastAudio && pr.t >= (audio[audio.length - 1].dur || 0) - 5));
     return { id, type: b.type || "book", shelf: b.shelf || null, shelfOrder: b.shelfOrder ?? null, order: b.order ?? null,
-      published: b.published || null, ...art, description: b.type === "article" ? (b.description || "").slice(0, 300) : undefined, listened, finished, title: b.title, author: b.author, cover: b.cover ? `/lib/${id}/${b.cover}` : null, voice: b.voice, added: b.added,
+      published: b.published || null, ...art, description: b.type === "article" ? (b.description || "").slice(0, 300) : undefined, listened, finished, title: b.title, author: b.author, cover: b.cover ? `/lib/${id}/${b.cover}` : null, thumb: thumbUrl(id, b), voice: b.voice, added: b.added,
       chapters: b.chapters.length, ready: audio.filter((c) => c.ready).length, total: audio.length,
       hours: audio.reduce((s, c) => s + (c.dur || 0), 0) / 3600, words: audio.reduce((s, c) => s + c.words, 0),
       status: st, progress: prog[id] || null };
@@ -295,6 +358,21 @@ const server = http.createServer(async (req, res) => {
       const r = await pyRun(["podcast-add", v.url]);
       if (r.code !== 0) return send(res, 400, { error: "could not read that feed: " + (r.se.split(/\r?\n/).pop() || "").slice(0, 200) });
       kickWorker(); return send(res, 200, { id: r.so.split(/\s+/)[0] });
+    }
+
+    // reachability check for the app (offline banner, sync queue); answered by the server only, never from a cache
+    if (p === "/api/ping") return send(res, 200, { ok: true, t: Date.now() });
+    // everything a book needs offline (the app's Download button)
+    if ((r = m(/^\/api\/offline\/([a-z0-9-]+)$/)) && req.method === "GET") {
+      const man = offlineManifest(r[1]); return man ? send(res, 200, man) : send(res, 404, { error: "no book" });
+    }
+    if ((r = m(/^\/thumb\/([a-z0-9-]+)$/))) {
+      const f = thumbFile(r[1]); if (!f) return send(res, 404, {});
+      return serveFile(req, res, f, "public, max-age=604800");
+    }
+    if (p === "/sw.js") {
+      const js = fs.readFileSync(path.join(APP, "sw.js"), "utf8").replace("__BUILD__", appBuild());
+      return send(res, 200, js, "text/javascript; charset=utf-8", { "Cache-Control": "no-cache", "Service-Worker-Allowed": "/" });
     }
 
     if (p === "/api/work" && req.method === "POST") { kickWorker(); return send(res, 200, { ok: true, running: !!worker }); }
