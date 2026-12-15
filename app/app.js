@@ -70,10 +70,10 @@ async function showLibrary() {
     return `<div class="ba">${b.hours.toFixed(1)} h${b.progress ? " · " + Math.round(pct(b)) + "%" : ""}</div>`;
   };
   app.innerHTML = `<div class="lib">
-    <div class="lib-head"><h1><img class="mark" src="/icon-180.png" alt="">Lectern</h1>
-      <label class="pill primary">+ Book<input type="file" accept=".epub,application/epub+zip,.pdf,.mobi,.azw3" hidden id="up"></label>
+    <div class="lib-head has-act"><h1><img class="mark" src="/icon-180.png" alt="">Lectern</h1>
+      <div class="lib-act"><label class="pill primary">+ Book<input type="file" accept=".epub,application/epub+zip,.pdf,.mobi,.azw3" hidden id="up"></label>
       <button class="pill" id="addpod">+ Podcast</button>
-      <button class="pill" id="set">Aa</button></div>
+      <button class="pill" id="set" aria-label="Settings">Aa</button></div></div>
     ${offBar()}
     ${a2hsHint() ? `<div class="a2hs" id="a2hs"><div><b>Add Lectern to your Home Screen</b><br>Tap <b>Share</b> <span class="shr">⬆︎</span> below, then <b>Add to Home Screen</b>. It then opens full screen like an app, with lock-screen controls.</div><button class="ib" id="a2hsx" aria-label="Dismiss">✕</button></div>` : ""}
     ${cont ? `<div class="continue" data-id="${cont.id}">${cover(cont, true)}<div class="meta"><div class="k">Continue listening</div>
