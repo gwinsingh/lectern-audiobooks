@@ -273,7 +273,19 @@ h1.fold { font-family: var(--serif); font-size: 27px; font-weight: 600; margin: 
 .sheet-list { display: flex; flex-direction: column; }
 .lib-head .pill { white-space: nowrap; flex: none; }
 .lib-head h1 { min-width: 0; }
-@media (max-width: 420px) { .lib-head { gap: 8px; } .lib-head h1 { font-size: 25px; gap: 8px; } .lib-head h1 .mark { width: 30px; height: 30px; } .lib-head .pill { padding: 7px 10px; font-size: 13px; } }
+/* library header: the three buttons are one group (.lib-act). The title never shrinks below its own width, and when
+   title + buttons don't fit on one line the group wraps to a line of its own instead of sliding over the title
+   (it overlapped from 421 px to ~460 px wide: iPhone Plus / Pro Max, Android phones with a large display size).
+   On phones the group always gets its own full-width line, with bigger tap targets. */
+.lib-head.has-act { flex-wrap: wrap; row-gap: 12px; }
+.lib-head.has-act h1 { flex: 1 0 auto; }
+.lib-act { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+@media (max-width: 560px) {
+  .lib-head.has-act { margin-bottom: 16px; }
+  .lib-act { flex: 1 0 100%; margin-left: 0; }
+  .lib-act .pill { flex: 1; text-align: center; padding: 10px 14px; font-size: 15px; }
+  .lib-act #set { flex: none; padding: 10px 16px; }
+}
 #snext { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hits { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .hit { display: block; font-size: 13.5px; line-height: 1.4; color: var(--ink); text-decoration: none; background: var(--bg2); border-radius: 8px; padding: 7px 10px; }
